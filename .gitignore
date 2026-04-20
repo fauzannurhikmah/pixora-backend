@@ -1,1 +1,4 @@
 .env
+
+# ignore all python cache
+*.pyc

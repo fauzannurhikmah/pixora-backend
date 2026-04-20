@@ -21,7 +21,7 @@ app = FastAPI(title="Pixora API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
+    allow_origins=settings.frontend_url_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

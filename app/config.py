@@ -7,11 +7,11 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     app_port: int = 8000
     max_upload_size_mb: int = 20
-    cors_origins: str = "http://localhost:3000"
+    frontend_url: str = "http://localhost:8000"
 
     @property
-    def cors_origins_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",")]
+    def frontend_url_list(self) -> list[str]:
+        return [origin.strip() for origin in self.frontend_url.split(",")]
 
     class Config:
         env_file = ".env"
