@@ -1,10 +1,10 @@
-import time
+import json
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse
 
 from app.dependencies import validate_image_file, read_image_bytes
-from app.services.resize_crop_service import resize_crop_image
-from app.utils.image_utils import bytes_to_pil, pil_to_bytes, image_response
+from app.services.queue_task_service import build_payload
+from app.services.redis_queue_service import QueueServiceError, enqueue_job
 
 router = APIRouter(tags=["resize-crop"])
 
@@ -15,17 +15,25 @@ async def resize_crop(
     width: int = Form(...),
     height: int = Form(...),
     maintain_aspect: bool = Form(False),
-) -> Response:
+) -> JSONResponse:
     if width <= 0 or height <= 0:
         raise HTTPException(status_code=400, detail="width and height must be positive integers.")
 
     img_bytes = await read_image_bytes(file)
     try:
-        img = bytes_to_pil(img_bytes)
-        result = resize_crop_image(img, width, height, maintain_aspect)
-        output = pil_to_bytes(result, "PNG")
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail="Image processing failed.") from exc
+        payload = build_payload(
+            files=[(file.filename or "unknown", img_bytes)],
+            tool="resize-crop",
+            options_str=json.dumps(
+                {
+                    "width": width,
+                    "height": height,
+                    "maintain_aspect": maintain_aspect,
+                }
+            ),
+        )
+        job = await enqueue_job(payload, "resize-crop")
+    except QueueServiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    filename = f"pixora_resize_crop_{int(time.time())}.png"
-    return image_response(output, filename, "image/png")
+    return JSONResponse(content={"message": "Job queued successfully.", **job})

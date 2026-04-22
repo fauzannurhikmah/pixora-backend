@@ -2,7 +2,8 @@ from typing import List
 from fastapi import APIRouter, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
-from app.services.batch_service import process_batch
+from app.services.queue_task_service import SUPPORTED_TOOLS, build_payload
+from app.services.redis_queue_service import QueueServiceError, enqueue_job
 
 router = APIRouter(tags=["batch"])
 
@@ -13,6 +14,10 @@ async def batch(
     tool: str = Form(...),
     options: str = Form("{}"),
 ) -> JSONResponse:
+    normalized_tool = tool.strip().lower().replace("_", "-")
+    if normalized_tool not in SUPPORTED_TOOLS:
+        raise HTTPException(status_code=400, detail=f"tool must be one of: {', '.join(sorted(SUPPORTED_TOOLS))}.")
+
     if not files:
         raise HTTPException(status_code=400, detail="At least one file is required.")
 
@@ -26,9 +31,10 @@ async def batch(
         contents = await f.read()
         file_data.append((f.filename or "unknown", contents))
 
+    payload = build_payload(file_data, normalized_tool, options)
     try:
-        result = await process_batch(file_data, tool, options)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail="Batch processing failed.") from exc
+        job = await enqueue_job(payload, normalized_tool)
+    except QueueServiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    return JSONResponse(content=result)
+    return JSONResponse(content={"message": "Job queued successfully.", **job})

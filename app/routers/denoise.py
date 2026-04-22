@@ -1,10 +1,11 @@
-import time
+import json
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse
 
 from app.dependencies import validate_image_file, read_image_bytes
-from app.services.denoise_service import denoise_image, STRENGTH_MAP
-from app.utils.image_utils import bytes_to_pil, pil_to_bytes, image_response
+from app.services.denoise_service import STRENGTH_MAP
+from app.services.queue_task_service import build_payload
+from app.services.redis_queue_service import QueueServiceError, enqueue_job
 
 router = APIRouter(tags=["denoise"])
 
@@ -15,7 +16,7 @@ ALLOWED_STRENGTHS = list(STRENGTH_MAP.keys())
 async def denoise(
     file: UploadFile = Depends(validate_image_file),
     strength: str = Form("medium"),
-) -> Response:
+) -> JSONResponse:
     if strength not in ALLOWED_STRENGTHS:
         raise HTTPException(
             status_code=400,
@@ -24,11 +25,13 @@ async def denoise(
 
     img_bytes = await read_image_bytes(file)
     try:
-        img = bytes_to_pil(img_bytes)
-        result = denoise_image(img, strength)
-        output = pil_to_bytes(result, "PNG")
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail="Image processing failed.") from exc
+        payload = build_payload(
+            files=[(file.filename or "unknown", img_bytes)],
+            tool="denoise",
+            options_str=json.dumps({"strength": strength}),
+        )
+        job = await enqueue_job(payload, "denoise")
+    except QueueServiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    filename = f"pixora_denoise_{int(time.time())}.png"
-    return image_response(output, filename, "image/png")
+    return JSONResponse(content={"message": "Job queued successfully.", **job})

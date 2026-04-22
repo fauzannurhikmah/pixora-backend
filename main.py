@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
@@ -13,11 +15,24 @@ from app.routers import (
     auto_enhance,
     denoise,
     batch,
+    queue,
 )
+from app.services.redis_queue_service import start_queue_worker, stop_queue_worker, close_redis
 
 settings = get_settings()
 
-app = FastAPI(title="Pixora API", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await start_queue_worker()
+    try:
+        yield
+    finally:
+        await stop_queue_worker()
+        await close_redis()
+
+
+app = FastAPI(title="Pixora API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -36,6 +51,7 @@ app.include_router(resize_crop.router, prefix="/api")
 app.include_router(auto_enhance.router, prefix="/api")
 app.include_router(denoise.router, prefix="/api")
 app.include_router(batch.router, prefix="/api")
+app.include_router(queue.router, prefix="/api")
 
 
 @app.get("/")
